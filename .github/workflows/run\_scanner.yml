@@ -2,11 +2,15 @@ name: 24/7 Signal Scanner
 
 on:
   schedule:
-    - cron: '*/5 * * * *'
-  workflow_dispatch:
+    - cron: '*/15 * * * *' # ಉಳಿದಾಗ ಎಲ್ಲಾ ಆಟೋ ರನ್ (ಪ್ರತಿ 15 ನಿಮಿಷಕ್ಕೊಮ್ಮೆ, UTC)
+  workflow_dispatch:        # ನೀವು ಬಟನ್ ಒತ್ತಿದಾಗ ಮಾತ್ರ ಮ್ಯಾನುವಲ್ ರನ್
 
 permissions:
   contents: write
+
+concurrency:
+  group: scanner-workflow
+  cancel-in-progress: false
 
 jobs:
   run-scanner:
@@ -14,6 +18,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -38,5 +44,10 @@ jobs:
           git config --local user.email "action@github.com"
           git config --local user.name "GitHub Action"
           git add journals/ || true
-          git commit -m "Update scanner journals and state" || exit 0
-          git push
+          if git diff --cached --quiet; then
+            echo "No journal changes to commit."
+            exit 0
+          fi
+          git commit -m "Update scanner journals and state"
+          git pull --rebase origin HEAD || true
+          git push origin HEAD:main
