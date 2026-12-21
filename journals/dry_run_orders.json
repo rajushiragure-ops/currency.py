@@ -2819,5 +2819,83 @@
     "tp2": 0.73875,
     "fib_618": 0.757744,
     "note": "Dry Run (XRPUSD, size=1) \u2014 \u0c86\u0cb0\u0ccd\u0ca1\u0cb0\u0ccd \u0c95\u0cb3\u0cc1\u0cb9\u0cbf\u0cb8\u0cb2\u0cbe\u0c97\u0cbf\u0cb2\u0ccd\u0cb2"
+  },
+  {
+    "timestamp_ist": "2026-12-21 22:44:47 IST",
+    "mode": "DRY_RUN",
+    "symbol": "BTC-USD",
+    "timeframe": "1h",
+    "signal": "SELL",
+    "entry": 45018.871094,
+    "sl": 45243.965449,
+    "tp1": 44568.682383,
+    "tp2": 44343.588027,
+    "fib_618": 45313.906187,
+    "note": "Dry Run (BTCUSD, size=1) \u2014 \u0c86\u0cb0\u0ccd\u0ca1\u0cb0\u0ccd \u0c95\u0cb3\u0cc1\u0cb9\u0cbf\u0cb8\u0cb2\u0cbe\u0c97\u0cbf\u0cb2\u0ccd\u0cb2"
+  },
+  {
+    "timestamp_ist": "2026-12-21 22:44:47 IST",
+    "mode": "DRY_RUN",
+    "symbol": "ETH-USD",
+    "timeframe": "1h",
+    "signal": "SELL",
+    "entry": 1477.290039,
+    "sl": 1484.676489,
+    "tp1": 1462.517139,
+    "tp2": 1455.130688,
+    "fib_618": 1496.232401,
+    "note": "Dry Run (ETHUSD, size=1) \u2014 \u0c86\u0cb0\u0ccd\u0ca1\u0cb0\u0ccd \u0c95\u0cb3\u0cc1\u0cb9\u0cbf\u0cb8\u0cb2\u0cbe\u0c97\u0cbf\u0cb2\u0ccd\u0cb2"
+  },
+  {
+    "timestamp_ist": "2026-12-21 22:44:47 IST",
+    "mode": "DRY_RUN",
+    "symbol": "SOL-USD",
+    "timeframe": "5m",
+    "signal": "SELL",
+    "entry": 57.32,
+    "sl": 57.6066,
+    "tp1": 56.7468,
+    "tp2": 56.4602,
+    "fib_618": 57.4901,
+    "note": "Dry Run (SOLUSD, size=1) \u2014 \u0c86\u0cb0\u0ccd\u0ca1\u0cb0\u0ccd \u0c95\u0cb3\u0cc1\u0cb9\u0cbf\u0cb8\u0cb2\u0cbe\u0c97\u0cbf\u0cb2\u0ccd\u0cb2"
+  },
+  {
+    "timestamp_ist": "2026-12-21 22:44:47 IST",
+    "mode": "DRY_RUN",
+    "symbol": "SOL-USD",
+    "timeframe": "1h",
+    "signal": "SELL",
+    "entry": 57.310001,
+    "sl": 57.596551,
+    "tp1": 56.736901,
+    "tp2": 56.450351,
+    "fib_618": 58.091862,
+    "note": "Dry Run (SOLUSD, size=1) \u2014 \u0c86\u0cb0\u0ccd\u0ca1\u0cb0\u0ccd \u0c95\u0cb3\u0cc1\u0cb9\u0cbf\u0cb8\u0cb2\u0cbe\u0c97\u0cbf\u0cb2\u0ccd\u0cb2"
+  },
+  {
+    "timestamp_ist": "2026-12-21 22:44:47 IST",
+    "mode": "DRY_RUN",
+    "symbol": "BNB-USD",
+    "timeframe": "1h",
+    "signal": "SELL",
+    "entry": 439.200012,
+    "sl": 441.396012,
+    "tp1": 434.808012,
+    "tp2": 432.612012,
+    "fib_618": 441.855499,
+    "note": "Dry Run (BNBUSD, size=1) \u2014 \u0c86\u0cb0\u0ccd\u0ca1\u0cb0\u0ccd \u0c95\u0cb3\u0cc1\u0cb9\u0cbf\u0cb8\u0cb2\u0cbe\u0c97\u0cbf\u0cb2\u0ccd\u0cb2"
+  },
+  {
+    "timestamp_ist": "2026-12-21 22:44:47 IST",
+    "mode": "DRY_RUN",
+    "symbol": "XRP-USD",
+    "timeframe": "1h",
+    "signal": "SELL",
+    "entry": 0.7491,
+    "sl": 0.752846,
+    "tp1": 0.741609,
+    "tp2": 0.737864,
+    "fib_618": 0.757744,
+    "note": "Dry Run (XRPUSD, size=1) \u2014 \u0c86\u0cb0\u0ccd\u0ca1\u0cb0\u0ccd \u0c95\u0cb3\u0cc1\u0cb9\u0cbf\u0cb8\u0cb2\u0cbe\u0c97\u0cbf\u0cb2\u0ccd\u0cb2"
   }
 ]
