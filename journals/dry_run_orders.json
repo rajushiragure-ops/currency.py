@@ -4223,5 +4223,57 @@
     "tp2": 450.497596,
     "fib_618": 439.232032,
     "note": "Dry Run (BNBUSD, size=1) \u2014 \u0c86\u0cb0\u0ccd\u0ca1\u0cb0\u0ccd \u0c95\u0cb3\u0cc1\u0cb9\u0cbf\u0cb8\u0cb2\u0cbe\u0c97\u0cbf\u0cb2\u0ccd\u0cb2"
+  },
+  {
+    "timestamp_ist": "2026-12-22 16:46:46 IST",
+    "mode": "DRY_RUN",
+    "symbol": "BTC-USD",
+    "timeframe": "15m",
+    "signal": "BUY",
+    "entry": 45546.871094,
+    "sl": 45319.136738,
+    "tp1": 46002.339805,
+    "tp2": 46230.07416,
+    "fib_618": 45062.317086,
+    "note": "Dry Run (BTCUSD, size=1) \u2014 \u0c86\u0cb0\u0ccd\u0ca1\u0cb0\u0ccd \u0c95\u0cb3\u0cc1\u0cb9\u0cbf\u0cb8\u0cb2\u0cbe\u0c97\u0cbf\u0cb2\u0ccd\u0cb2"
+  },
+  {
+    "timestamp_ist": "2026-12-22 16:46:46 IST",
+    "mode": "DRY_RUN",
+    "symbol": "ETH-USD",
+    "timeframe": "5m",
+    "signal": "BUY",
+    "entry": 1476.839966,
+    "sl": 1469.455766,
+    "tp1": 1491.608365,
+    "tp2": 1498.992565,
+    "fib_618": 1469.103389,
+    "note": "Dry Run (ETHUSD, size=1) \u2014 \u0c86\u0cb0\u0ccd\u0ca1\u0cb0\u0ccd \u0c95\u0cb3\u0cc1\u0cb9\u0cbf\u0cb8\u0cb2\u0cbe\u0c97\u0cbf\u0cb2\u0ccd\u0cb2"
+  },
+  {
+    "timestamp_ist": "2026-12-22 16:46:46 IST",
+    "mode": "DRY_RUN",
+    "symbol": "SOL-USD",
+    "timeframe": "5m",
+    "signal": "BUY",
+    "entry": 57.830002,
+    "sl": 57.540852,
+    "tp1": 58.408302,
+    "tp2": 58.697452,
+    "fib_618": 57.47122,
+    "note": "Dry Run (SOLUSD, size=1) \u2014 \u0c86\u0cb0\u0ccd\u0ca1\u0cb0\u0ccd \u0c95\u0cb3\u0cc1\u0cb9\u0cbf\u0cb8\u0cb2\u0cbe\u0c97\u0cbf\u0cb2\u0ccd\u0cb2"
+  },
+  {
+    "timestamp_ist": "2026-12-22 16:46:46 IST",
+    "mode": "DRY_RUN",
+    "symbol": "BNB-USD",
+    "timeframe": "15m",
+    "signal": "BUY",
+    "entry": 444.459991,
+    "sl": 442.237691,
+    "tp1": 448.904591,
+    "tp2": 451.126891,
+    "fib_618": 439.682148,
+    "note": "Dry Run (BNBUSD, size=1) \u2014 \u0c86\u0cb0\u0ccd\u0ca1\u0cb0\u0ccd \u0c95\u0cb3\u0cc1\u0cb9\u0cbf\u0cb8\u0cb2\u0cbe\u0c97\u0cbf\u0cb2\u0ccd\u0cb2"
   }
 ]
