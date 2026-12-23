@@ -6199,5 +6199,70 @@
     "tp2": 0.77952,
     "fib_618": 0.759506,
     "note": "Dry Run (XRPUSD, size=1) \u2014 \u0c86\u0cb0\u0ccd\u0ca1\u0cb0\u0ccd \u0c95\u0cb3\u0cc1\u0cb9\u0cbf\u0cb8\u0cb2\u0cbe\u0c97\u0cbf\u0cb2\u0ccd\u0cb2"
+  },
+  {
+    "timestamp_ist": "2026-12-23 16:58:08 IST",
+    "mode": "DRY_RUN",
+    "symbol": "BTC-USD",
+    "timeframe": "5m",
+    "signal": "SELL",
+    "entry": 47128.019531,
+    "sl": 47363.659629,
+    "tp1": 46656.739336,
+    "tp2": 46421.099238,
+    "fib_618": 47132.105148,
+    "note": "Dry Run (BTCUSD, size=1) \u2014 \u0c86\u0cb0\u0ccd\u0ca1\u0cb0\u0ccd \u0c95\u0cb3\u0cc1\u0cb9\u0cbf\u0cb8\u0cb2\u0cbe\u0c97\u0cbf\u0cb2\u0ccd\u0cb2"
+  },
+  {
+    "timestamp_ist": "2026-12-23 16:58:08 IST",
+    "mode": "DRY_RUN",
+    "symbol": "ETH-USD",
+    "timeframe": "5m",
+    "signal": "SELL",
+    "entry": 1514.319946,
+    "sl": 1521.891546,
+    "tp1": 1499.176747,
+    "tp2": 1491.605147,
+    "fib_618": 1515.657548,
+    "note": "Dry Run (ETHUSD, size=1) \u2014 \u0c86\u0cb0\u0ccd\u0ca1\u0cb0\u0ccd \u0c95\u0cb3\u0cc1\u0cb9\u0cbf\u0cb8\u0cb2\u0cbe\u0c97\u0cbf\u0cb2\u0ccd\u0cb2"
+  },
+  {
+    "timestamp_ist": "2026-12-23 16:58:08 IST",
+    "mode": "DRY_RUN",
+    "symbol": "BNB-USD",
+    "timeframe": "5m",
+    "signal": "SELL",
+    "entry": 449.410004,
+    "sl": 451.657054,
+    "tp1": 444.915904,
+    "tp2": 442.668854,
+    "fib_618": 449.977689,
+    "note": "Dry Run (BNBUSD, size=1) \u2014 \u0c86\u0cb0\u0ccd\u0ca1\u0cb0\u0ccd \u0c95\u0cb3\u0cc1\u0cb9\u0cbf\u0cb8\u0cb2\u0cbe\u0c97\u0cbf\u0cb2\u0ccd\u0cb2"
+  },
+  {
+    "timestamp_ist": "2026-12-23 16:58:08 IST",
+    "mode": "DRY_RUN",
+    "symbol": "BNB-USD",
+    "timeframe": "15m",
+    "signal": "SELL",
+    "entry": 449.410004,
+    "sl": 451.657054,
+    "tp1": 444.915904,
+    "tp2": 442.668854,
+    "fib_618": 450.355877,
+    "note": "Dry Run (BNBUSD, size=1) \u2014 \u0c86\u0cb0\u0ccd\u0ca1\u0cb0\u0ccd \u0c95\u0cb3\u0cc1\u0cb9\u0cbf\u0cb8\u0cb2\u0cbe\u0c97\u0cbf\u0cb2\u0ccd\u0cb2"
+  },
+  {
+    "timestamp_ist": "2026-12-23 16:58:08 IST",
+    "mode": "DRY_RUN",
+    "symbol": "XRP-USD",
+    "timeframe": "5m",
+    "signal": "SELL",
+    "entry": 0.7652,
+    "sl": 0.769026,
+    "tp1": 0.757548,
+    "tp2": 0.753722,
+    "fib_618": 0.767665,
+    "note": "Dry Run (XRPUSD, size=1) \u2014 \u0c86\u0cb0\u0ccd\u0ca1\u0cb0\u0ccd \u0c95\u0cb3\u0cc1\u0cb9\u0cbf\u0cb8\u0cb2\u0cbe\u0c97\u0cbf\u0cb2\u0ccd\u0cb2"
   }
 ]
