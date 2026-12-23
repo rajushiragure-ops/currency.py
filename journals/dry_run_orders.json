@@ -7005,5 +7005,18 @@
     "tp2": 0.787335,
     "fib_618": 0.761424,
     "note": "Dry Run (XRPUSD, size=1) \u2014 \u0c86\u0cb0\u0ccd\u0ca1\u0cb0\u0ccd \u0c95\u0cb3\u0cc1\u0cb9\u0cbf\u0cb8\u0cb2\u0cbe\u0c97\u0cbf\u0cb2\u0ccd\u0cb2"
+  },
+  {
+    "timestamp_ist": "2026-12-24 04:22:29 IST",
+    "mode": "DRY_RUN",
+    "symbol": "SOL-USD",
+    "timeframe": "5m",
+    "signal": "SELL",
+    "entry": 58.700001,
+    "sl": 58.993501,
+    "tp1": 58.113001,
+    "tp2": 57.819501,
+    "fib_618": 58.85268,
+    "note": "Dry Run (SOLUSD, size=1) \u2014 \u0c86\u0cb0\u0ccd\u0ca1\u0cb0\u0ccd \u0c95\u0cb3\u0cc1\u0cb9\u0cbf\u0cb8\u0cb2\u0cbe\u0c97\u0cbf\u0cb2\u0ccd\u0cb2"
   }
 ]
