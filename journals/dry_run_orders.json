@@ -12491,5 +12491,31 @@
     "tp2": 472.533238,
     "fib_618": 462.659281,
     "note": "Dry Run (BNBUSD, size=1) \u2014 \u0c86\u0cb0\u0ccd\u0ca1\u0cb0\u0ccd \u0c95\u0cb3\u0cc1\u0cb9\u0cbf\u0cb8\u0cb2\u0cbe\u0c97\u0cbf\u0cb2\u0ccd\u0cb2"
+  },
+  {
+    "timestamp_ist": "2026-12-26 18:30:06 IST",
+    "mode": "DRY_RUN",
+    "symbol": "BNB-USD",
+    "timeframe": "15m",
+    "signal": "BUY",
+    "entry": 465.570007,
+    "sl": 463.242157,
+    "tp1": 470.225707,
+    "tp2": 472.553557,
+    "fib_618": 463.627071,
+    "note": "Dry Run (BNBUSD, size=1) \u2014 \u0c86\u0cb0\u0ccd\u0ca1\u0cb0\u0ccd \u0c95\u0cb3\u0cc1\u0cb9\u0cbf\u0cb8\u0cb2\u0cbe\u0c97\u0cbf\u0cb2\u0ccd\u0cb2"
+  },
+  {
+    "timestamp_ist": "2026-12-26 18:30:06 IST",
+    "mode": "DRY_RUN",
+    "symbol": "BNB-USD",
+    "timeframe": "1h",
+    "signal": "BUY",
+    "entry": 465.570007,
+    "sl": 463.242157,
+    "tp1": 470.225707,
+    "tp2": 472.553557,
+    "fib_618": 462.659281,
+    "note": "Dry Run (BNBUSD, size=1) \u2014 \u0c86\u0cb0\u0ccd\u0ca1\u0cb0\u0ccd \u0c95\u0cb3\u0cc1\u0cb9\u0cbf\u0cb8\u0cb2\u0cbe\u0c97\u0cbf\u0cb2\u0ccd\u0cb2"
   }
 ]
