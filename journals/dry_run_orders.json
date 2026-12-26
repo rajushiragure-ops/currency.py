@@ -12972,5 +12972,70 @@
     "tp2": 474.319648,
     "fib_618": 461.956402,
     "note": "Dry Run (BNBUSD, size=1) \u2014 \u0c86\u0cb0\u0ccd\u0ca1\u0cb0\u0ccd \u0c95\u0cb3\u0cc1\u0cb9\u0cbf\u0cb8\u0cb2\u0cbe\u0c97\u0cbf\u0cb2\u0ccd\u0cb2"
+  },
+  {
+    "timestamp_ist": "2026-12-27 00:43:53 IST",
+    "mode": "DRY_RUN",
+    "symbol": "BTC-USD",
+    "timeframe": "15m",
+    "signal": "BUY",
+    "entry": 49434.691406,
+    "sl": 49187.517949,
+    "tp1": 49929.03832,
+    "tp2": 50176.211777,
+    "fib_618": 49410.491117,
+    "note": "Dry Run (BTCUSD, size=1) \u2014 \u0c86\u0cb0\u0ccd\u0ca1\u0cb0\u0ccd \u0c95\u0cb3\u0cc1\u0cb9\u0cbf\u0cb8\u0cb2\u0cbe\u0c97\u0cbf\u0cb2\u0ccd\u0cb2"
+  },
+  {
+    "timestamp_ist": "2026-12-27 00:43:53 IST",
+    "mode": "DRY_RUN",
+    "symbol": "BTC-USD",
+    "timeframe": "1h",
+    "signal": "BUY",
+    "entry": 49434.691406,
+    "sl": 49187.517949,
+    "tp1": 49929.03832,
+    "tp2": 50176.211777,
+    "fib_618": 49199.651766,
+    "note": "Dry Run (BTCUSD, size=1) \u2014 \u0c86\u0cb0\u0ccd\u0ca1\u0cb0\u0ccd \u0c95\u0cb3\u0cc1\u0cb9\u0cbf\u0cb8\u0cb2\u0cbe\u0c97\u0cbf\u0cb2\u0ccd\u0cb2"
+  },
+  {
+    "timestamp_ist": "2026-12-27 00:43:53 IST",
+    "mode": "DRY_RUN",
+    "symbol": "ETH-USD",
+    "timeframe": "1h",
+    "signal": "BUY",
+    "entry": 1577.140015,
+    "sl": 1569.254315,
+    "tp1": 1592.911415,
+    "tp2": 1600.797115,
+    "fib_618": 1565.999263,
+    "note": "Dry Run (ETHUSD, size=1) \u2014 \u0c86\u0cb0\u0ccd\u0ca1\u0cb0\u0ccd \u0c95\u0cb3\u0cc1\u0cb9\u0cbf\u0cb8\u0cb2\u0cbe\u0c97\u0cbf\u0cb2\u0ccd\u0cb2"
+  },
+  {
+    "timestamp_ist": "2026-12-27 00:43:53 IST",
+    "mode": "DRY_RUN",
+    "symbol": "BNB-USD",
+    "timeframe": "15m",
+    "signal": "BUY",
+    "entry": 466.420013,
+    "sl": 464.087913,
+    "tp1": 471.084214,
+    "tp2": 473.416314,
+    "fib_618": 466.412177,
+    "note": "Dry Run (BNBUSD, size=1) \u2014 \u0c86\u0cb0\u0ccd\u0ca1\u0cb0\u0ccd \u0c95\u0cb3\u0cc1\u0cb9\u0cbf\u0cb8\u0cb2\u0cbe\u0c97\u0cbf\u0cb2\u0ccd\u0cb2"
+  },
+  {
+    "timestamp_ist": "2026-12-27 00:43:53 IST",
+    "mode": "DRY_RUN",
+    "symbol": "BNB-USD",
+    "timeframe": "1h",
+    "signal": "BUY",
+    "entry": 466.420013,
+    "sl": 464.087913,
+    "tp1": 471.084214,
+    "tp2": 473.416314,
+    "fib_618": 461.956402,
+    "note": "Dry Run (BNBUSD, size=1) \u2014 \u0c86\u0cb0\u0ccd\u0ca1\u0cb0\u0ccd \u0c95\u0cb3\u0cc1\u0cb9\u0cbf\u0cb8\u0cb2\u0cbe\u0c97\u0cbf\u0cb2\u0ccd\u0cb2"
   }
 ]
