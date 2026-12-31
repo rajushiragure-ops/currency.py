@@ -1,53 +1,41 @@
-name: 24/7 Signal Scanner
+name: BTC 100x Options Bot
 
 on:
   schedule:
-    - cron: '*/15 * * * *' # ಉಳಿದಾಗ ಎಲ್ಲಾ ಆಟೋ ರನ್ (ಪ್ರತಿ 15 ನಿಮಿಷಕ್ಕೊಮ್ಮೆ, UTC)
-  workflow_dispatch:        # ನೀವು ಬಟನ್ ಒತ್ತಿದಾಗ ಮಾತ್ರ ಮ್ಯಾನುವಲ್ ರನ್
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
 
 permissions:
   contents: write
 
-concurrency:
-  group: scanner-workflow
-  cancel-in-progress: false
-
 jobs:
-  run-scanner:
+  run-bot:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
-          fetch-depth: 0
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-
-      - name: Install dependencies
-        run: pip install -r requirements.txt
-
-      - name: Run currency scanner
+          python-version: "3.11"
+      - run: pip install requests yfinance pandas pytz
+      - name: Run BTC Options Bot
         env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          DELTA_BASE_URL: ${{ secrets.DELTA_BASE_URL }}
+          DELTA_BASE_URL: "https://api.india.delta.exchange"
           DELTA_API_KEY: ${{ secrets.DELTA_API_KEY }}
           DELTA_API_SECRET: ${{ secrets.DELTA_API_SECRET }}
-          DELTA_ORDER_SIZE: ${{ secrets.DELTA_ORDER_SIZE }}
-        run: python currency.py
-
-      - name: Commit journals and state
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          LIVE_TRADING_CONFIRM: "YES"
+          MAX_LEVERAGE: "100"
+          MAX_MARGIN_INR: "500"
+          BTC_STRIKE_DISTANCE: "600"
+          DELTA_FEE_RATE: "0.0005"
+          PREMIUM_EXIT_TARGET: "50"
+          MAX_LOSS_INR: "400"
+        run: python btc_options_bot.py
+      - name: Save Journals & State
         run: |
-          git config --local user.email "action@github.com"
-          git config --local user.name "GitHub Action"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
           git add journals/ || true
-          if git diff --cached --quiet; then
-            echo "No journal changes to commit."
-            exit 0
-          fi
-          git commit -m "Update scanner journals and state"
-          git pull --rebase origin HEAD || true
-          git push origin HEAD:main
+          git diff --staged --quiet || (git commit -m "Update BTC journal" && git push)
+          
