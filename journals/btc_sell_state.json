@@ -1,5 +1,11 @@
 {
-  "sent_signals": [],
-  "last_tf_ts": {},
+  "sent_signals": [
+    "BTC-USD|1m|SELL|2027-01-01 02:20:00+05:30",
+    "BTC-USD|5m|SELL|2027-01-01 02:20:00+05:30"
+  ],
+  "last_tf_ts": {
+    "1m": 1798750242.887712,
+    "5m": 1798750242.887712
+  },
   "pdf_sent_slots": []
 }
