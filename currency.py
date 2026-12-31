@@ -484,6 +484,7 @@ def main() -> None:
 
     check_and_execute_exits(dt)
 
+    cooldown_sec = COOLDOWN_MINUTES * 60
     for tf in TIMEFRAMES:
         df = fetch_btc_df(tf)
         if df is None or df.empty:
@@ -491,4 +492,4 @@ def main() -> None:
         sig = evaluate_signal(tf, df)
         if not sig or sig["signal_id"] in sent_set:
             continue
-        if (now_epoch - float(last_tf_ts.get(tf
+      
