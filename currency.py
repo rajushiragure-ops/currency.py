@@ -12,8 +12,8 @@ import pandas as pd
 IST = pytz.timezone("Asia/Kolkata")
 
 SYMBOL = "BTC-USD"
-TIMEFRAMES = ["5m", "15m", "1h"]
-YFINANCE_PERIOD_MAP = {"5m": "5d", "15m": "10d", "1h": "1mo"}
+TIMEFRAMES = ["1m", "5m", "15m", "1h"]
+YFINANCE_PERIOD_MAP = {"1m": "7d", "5m": "5d", "15m": "10d", "1h": "1mo"}
 
 JOURNAL_DIR = "journals"
 STATE_FILE = os.path.join(JOURNAL_DIR, "btc_sell_state.json")
@@ -492,4 +492,18 @@ def main() -> None:
         sig = evaluate_signal(tf, df)
         if not sig or sig["signal_id"] in sent_set:
             continue
-      
+        if (now_epoch - float(last_tf_ts.get(tf, 0.0))) < cooldown_sec:
+            continue
+
+        status_msg = execute_sell_order(dt, sig)
+        print(f"[{tf}] {status_msg}")
+        state.setdefault("sent_signals", []).append(sig["signal_id"])
+        sent_set.add(sig["signal_id"])
+        last_tf_ts[tf] = now_epoch
+
+    maybe_send_scheduled_pdf(dt, state)
+    save_state(state)
+
+
+if __name__ == "__main__":
+    main()
