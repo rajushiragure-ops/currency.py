@@ -1,4 +1,3 @@
-import calendar
 import datetime
 import hashlib
 import hmac
@@ -8,143 +7,103 @@ import time
 import pytz
 import requests
 import yfinance as yf
-import mplfinance as mpf
 import pandas as pd
 
 IST = pytz.timezone("Asia/Kolkata")
 
-TIMEFRAMES = ["3m", "5m", "15m", "1h"]
-
-SYMBOLS = [
-    "BTC-USD",
-    "ETH-USD",
-    "SOL-USD",
-    "BNB-USD",
-    "XRP-USD",
-]
-
-DELTA_SYMBOL_MAP = {
-    "BTC-USD": "BTCUSD",
-    "ETH-USD": "ETHUSD",
-    "SOL-USD": "SOLUSD",
-    "BNB-USD": "BNBUSD",
-    "XRP-USD": "XRPUSD",
-}
-
-YFINANCE_PERIOD_MAP = {
-    "3m": "5d",
-    "5m": "5d",
-    "15m": "10d",
-    "1h": "1mo",
-}
+SYMBOL = "BTC-USD"
+TIMEFRAMES = ["5m", "15m", "1h"]
+YFINANCE_PERIOD_MAP = {"5m": "5d", "15m": "10d", "1h": "1mo"}
 
 JOURNAL_DIR = "journals"
-CHART_DIR = os.path.join(JOURNAL_DIR, "charts")
-STATE_FILE = os.path.join(JOURNAL_DIR, "report_state.json")
-DRY_RUN_LOG = os.path.join(JOURNAL_DIR, "dry_run_orders.json")
+STATE_FILE = os.path.join(JOURNAL_DIR, "btc_sell_state.json")
+ORDER_LOG = os.path.join(JOURNAL_DIR, "btc_sell_orders.json")
 
-# 1–2 ದಿನ Dry Run ಮಾಡಲು ಇವುಗಳನ್ನು ಹೀಗೆಯೇ ಇಡಿ:
-DRY_RUN_MODE = True          # True = ಡ್ರೈ ರನ್ ಮಾತ್ರ
-ENABLE_LIVE_TRADING = False  # ಲೈವ್ ಆರ್ಡರ್ ಹಾಕಲು ಮಾತ್ರ True ಮಾಡಿ
-
-DELTA_BASE_URL = os.getenv("DELTA_BASE_URL", "https://api.india.delta.exchange").strip()
+DELTA_BASE_URL = os.getenv("DELTA_BASE_URL", "https://api.india.delta.exchange").strip().rstrip("/")
 DELTA_API_KEY = os.getenv("DELTA_API_KEY", "").strip()
 DELTA_API_SECRET = os.getenv("DELTA_API_SECRET", "").strip()
-ORDER_SIZE = int(os.getenv("DELTA_ORDER_SIZE", "1"))
 
+DRY_RUN_MODE = os.getenv("DRY_RUN_MODE", "false").strip().lower() == "true"
+ENABLE_LIVE_TRADING = os.getenv("ENABLE_LIVE_TRADING", "true").strip().lower() == "true"
+LIVE_TRADING_CONFIRM = os.getenv("LIVE_TRADING_CONFIRM", "").strip().upper()
+
+STRIKE_DISTANCE = float(os.getenv("BTC_STRIKE_DISTANCE", "600.0"))
+MAX_LEVERAGE = float(os.getenv("MAX_LEVERAGE", "100.0"))
+MAX_MARGIN_INR = float(os.getenv("MAX_MARGIN_INR", "500.0"))
+USD_INR_RATE = float(os.getenv("USD_INR_RATE", "85.0"))
+CONTRACT_SIZE_BTC = float(os.getenv("BTC_CONTRACT_SIZE", "0.001"))
+COOLDOWN_MINUTES = int(os.getenv("SIGNAL_COOLDOWN_MINUTES", "30"))
 CANDLE_COUNT = 18
 
-SL_PCT = 0.005       # 0.50% Stop Loss
-TP1_PCT = 0.010      # 1.00% Target 1
-TP2_PCT = 0.015      # 1.50% Target 2
-
-FIB_RATIOS = [0.0, 0.236, 0.382, 0.5, 0.618, 0.786, 1.0]
+DELTA_FEE_RATE = float(os.getenv("DELTA_FEE_RATE", "0.0005"))
+PREMIUM_EXIT_TARGET = float(os.getenv("PREMIUM_EXIT_TARGET", "50.0"))
+MAX_LOSS_INR = float(os.getenv("MAX_LOSS_INR", "400.0"))
 
 
 def now_ist() -> datetime.datetime:
     return datetime.datetime.now(IST)
 
 
-def is_last_friday_of_month(dt: datetime.datetime) -> bool:
-    if dt.weekday() != 4:
-        return False
-    last_day = calendar.monthrange(dt.year, dt.month)[1]
-    return (dt.day + 7) > last_day
-
-
 def load_state() -> dict:
     if os.path.exists(STATE_FILE):
         with open(STATE_FILE, "r", encoding="utf-8") as f:
             data = json.load(f)
-            data.setdefault("daily", "")
-            data.setdefault("weekly", "")
-            data.setdefault("monthly", "")
             data.setdefault("sent_signals", [])
+            data.setdefault("last_tf_ts", {})
+            data.setdefault("pdf_sent_slots", [])
             return data
-    return {"daily": "", "weekly": "", "monthly": "", "sent_signals": []}
+    return {"sent_signals": [], "last_tf_ts": {}, "pdf_sent_slots": []}
 
 
 def save_state(state: dict) -> None:
     os.makedirs(JOURNAL_DIR, exist_ok=True)
     state["sent_signals"] = state.get("sent_signals", [])[-300:]
+    state["pdf_sent_slots"] = state.get("pdf_sent_slots", [])[-90:]
     with open(STATE_FILE, "w", encoding="utf-8") as f:
         json.dump(state, f, indent=2)
 
 
-def log_dry_run_order(dt: datetime.datetime, signal_info: dict, status_note: str) -> None:
+def load_orders() -> list[dict]:
+    if not os.path.exists(ORDER_LOG):
+        return []
+    try:
+        with open(ORDER_LOG, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except json.JSONDecodeError:
+        return []
+
+
+def log_order(dt: datetime.datetime, record: dict) -> None:
     os.makedirs(JOURNAL_DIR, exist_ok=True)
-    item = {
-        "timestamp_ist": dt.strftime("%Y-%m-%d %H:%M:%S IST"),
-        "mode": "DRY_RUN" if DRY_RUN_MODE else "LIVE_SIMULATION",
-        "symbol": signal_info["symbol"],
-        "timeframe": signal_info["timeframe"],
-        "signal": signal_info["signal"],
-        "entry": signal_info["entry"],
-        "sl": signal_info["sl"],
-        "tp1": signal_info["tp1"],
-        "tp2": signal_info["tp2"],
-        "fib_618": signal_info["fib_618"],
-        "note": status_note,
-    }
-    existing = []
-    if os.path.exists(DRY_RUN_LOG):
-        with open(DRY_RUN_LOG, "r", encoding="utf-8") as f:
-            existing = json.load(f)
-    existing.append(item)
-    with open(DRY_RUN_LOG, "w", encoding="utf-8") as f:
+    existing = load_orders()
+    existing.append({"timestamp_ist": dt.strftime("%Y-%m-%d %H:%M:%S IST"), **record})
+    with open(ORDER_LOG, "w", encoding="utf-8") as f:
         json.dump(existing, f, indent=2)
 
 
-def _delta_signature(method: str, path: str, query_string: str, payload_str: str, timestamp: str) -> str:
-    message = method.upper() + timestamp + path + query_string + payload_str
-    return hmac.new(
-        DELTA_API_SECRET.encode("utf-8"),
-        message.encode("utf-8"),
-        hashlib.sha256,
-    ).hexdigest()
+def _sign(method: str, path: str, query_string: str, payload_str: str, timestamp: str) -> str:
+    msg = method.upper() + timestamp + path + query_string + payload_str
+    return hmac.new(DELTA_API_SECRET.encode("utf-8"), msg.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
 def delta_request(method: str, path: str, params: dict | None = None, body: dict | None = None) -> dict:
-    query_string = ""
-    if params:
-        query_string = "?" + "&".join(f"{k}={v}" for k, v in params.items())
+    query_string = "?" + "&".join(f"{k}={v}" for k, v in params.items()) if params else ""
     payload_str = json.dumps(body, separators=(",", ":")) if body else ""
     timestamp = str(int(time.time()))
 
     headers = {
         "Accept": "application/json",
         "Content-Type": "application/json",
-        "User-Agent": "currency-scanner/1.0",
+        "User-Agent": "btc-options-sell-fees/1.0",
     }
     if DELTA_API_KEY and DELTA_API_SECRET:
         headers["api-key"] = DELTA_API_KEY
         headers["timestamp"] = timestamp
-        headers["signature"] = _delta_signature(method, path, query_string, payload_str, timestamp)
+        headers["signature"] = _sign(method, path, query_string, payload_str, timestamp)
 
-    url = f"{DELTA_BASE_URL}{path}{query_string}"
     resp = requests.request(
         method=method.upper(),
-        url=url,
+        url=f"{DELTA_BASE_URL}{path}{query_string}",
         data=payload_str if body else None,
         headers=headers,
         timeout=20,
@@ -153,317 +112,383 @@ def delta_request(method: str, path: str, params: dict | None = None, body: dict
     return resp.json()
 
 
-def get_delta_product_id(delta_symbol: str) -> int | None:
+def send_telegram(text: str) -> None:
+    token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+    chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip()
+    if token and chat_id:
+        requests.post(
+            f"https://api.telegram.org/bot{token}/sendMessage",
+            json={"chat_id": chat_id, "text": text},
+            timeout=15,
+        ).raise_for_status()
+
+
+def send_telegram_document(file_path: str, caption: str) -> None:
+    token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+    chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip()
+    if not token or not chat_id or not os.path.exists(file_path):
+        return
+    with open(file_path, "rb") as f:
+        requests.post(
+            f"https://api.telegram.org/bot{token}/sendDocument",
+            data={"chat_id": chat_id, "caption": caption[:1000]},
+            files={"document": f},
+            timeout=25,
+        ).raise_for_status()
+
+
+def estimate_roundtrip_fee_inr(spot_price: float, size: int, contract_size_btc: float) -> float:
+    notional_usd = spot_price * contract_size_btc * max(0, size)
+    return notional_usd * DELTA_FEE_RATE * 2.0 * USD_INR_RATE
+
+
+def get_wallet_margin_inr() -> float:
     try:
-        data = delta_request("GET", "/v2/products")
-        for prod in data.get("result", []):
-            if prod.get("symbol") == delta_symbol:
-                return int(prod["id"])
+        data = delta_request("GET", "/v2/wallet/balances")
+        total_usd = 0.0
+        for row in data.get("result", []):
+            asset = (row.get("asset_symbol") or "").upper()
+            avail = float(row.get("available_balance") or 0.0)
+            if asset in ("USD", "USDT"):
+                total_usd += avail
+            elif asset == "INR":
+                total_usd += avail / USD_INR_RATE
+        if total_usd > 0:
+            return min(MAX_MARGIN_INR, total_usd * USD_INR_RATE)
     except Exception as e:
-        print(f"Delta product lookup error ({delta_symbol}): {e}")
-    return None
+        print(f"Wallet check warning: {e}")
+    return MAX_MARGIN_INR
 
 
-def execute_delta_order(dt: datetime.datetime, signal_info: dict) -> str:
-    delta_sym = DELTA_SYMBOL_MAP.get(signal_info["symbol"])
-    if not delta_sym:
-        return "Delta symbol mapping ಇಲ್ಲ"
+def compute_affordable_size(spot_price: float, margin_inr: float, contract_size_btc: float) -> int:
+    if spot_price <= 0 or contract_size_btc <= 0 or margin_inr <= 0:
+        return 0
+    margin_usd = margin_inr / USD_INR_RATE
+    max_notional_usd = margin_usd * MAX_LEVERAGE
+    unit_notional_usd = spot_price * contract_size_btc
+    raw_size = int(max_notional_usd // unit_notional_usd)
+    while raw_size > 0:
+        fee_inr = estimate_roundtrip_fee_inr(spot_price, raw_size, contract_size_btc)
+        if (raw_size * unit_notional_usd / MAX_LEVERAGE) * USD_INR_RATE + fee_inr <= margin_inr:
+            return raw_size
+        raw_size -= 1
+    return 0
 
-    if DRY_RUN_MODE or not ENABLE_LIVE_TRADING:
-        msg = f"Dry Run ({delta_sym}, size={ORDER_SIZE}) — ಆರ್ಡರ್ ಕಳುಹಿಸಲಾಗಿಲ್ಲ"
-        log_dry_run_order(dt, signal_info, msg)
+
+def set_leverage_100x(product_id: int) -> None:
+    try:
+        delta_request("POST", f"/v2/products/{product_id}/orders/leverage", body={"leverage": str(int(MAX_LEVERAGE))})
+    except Exception as e:
+        print(f"Leverage note ({product_id}): {e}")
+
+
+def pick_option_to_sell(signal_type: str, spot_price: float) -> dict | None:
+    if signal_type == "BUY":
+        contract_type = "put_options"
+        target_strike = spot_price - STRIKE_DISTANCE
+    else:
+        contract_type = "call_options"
+        target_strike = spot_price + STRIKE_DISTANCE
+
+    data = delta_request("GET", "/v2/products", params={"contract_types": contract_type, "states": "live"})
+    candidates = []
+    for prod in data.get("result", []):
+        if (prod.get("underlying_asset") or {}).get("symbol") != "BTC":
+            continue
+        strike_raw = prod.get("strike_price")
+        expiry_raw = prod.get("settlement_time") or prod.get("expiry_time")
+        if strike_raw is None or not expiry_raw:
+            continue
+        try:
+            strike = float(strike_raw)
+        except (TypeError, ValueError):
+            continue
+        candidates.append((expiry_raw, abs(strike - target_strike), prod))
+
+    if not candidates:
+        return None
+    candidates.sort(key=lambda x: (str(x[0]), x[1]))
+    return candidates[0][2]
+
+
+def check_and_execute_exits(dt: datetime.datetime) -> None:
+    if DRY_RUN_MODE or not ENABLE_LIVE_TRADING or LIVE_TRADING_CONFIRM != "YES" or not DELTA_API_KEY or not DELTA_API_SECRET:
+        return
+
+    try:
+        pos_data = delta_request("GET", "/v2/positions/margined")
+    except Exception as e:
+        print(f"Position check error: {e}")
+        return
+
+    for pos in pos_data.get("result", []):
+        size = float(pos.get("size") or 0.0)
+        if size >= 0:
+            continue
+
+        product_id = int(pos.get("product_id"))
+        product_symbol = pos.get("product_symbol") or str(product_id)
+        close_qty = abs(int(size))
+
+        mark_price = float(pos.get("mark_price") or 0.0)
+        unrealized_pnl_usd = float(pos.get("unrealized_pnl") or 0.0)
+        unrealized_pnl_inr = unrealized_pnl_usd * USD_INR_RATE
+
+        reason = None
+        if mark_price > 0 and mark_price <= PREMIUM_EXIT_TARGET:
+            reason = f"PREMIUM_TARGET (mark={mark_price} <= {PREMIUM_EXIT_TARGET})"
+        elif unrealized_pnl_inr <= -abs(MAX_LOSS_INR):
+            reason = f"MAX_LOSS_INR (pnl=Rs.{unrealized_pnl_inr:.2f} <= -{abs(MAX_LOSS_INR):.2f})"
+
+        if not reason:
+            continue
+
+        try:
+            res = delta_request(
+                "POST",
+                "/v2/orders",
+                body={
+                    "product_id": product_id,
+                    "size": close_qty,
+                    "side": "buy",
+                    "order_type": "market_order",
+                    "reduce_only": True,
+                },
+            )
+            oid = res.get("result", {}).get("id", "OK")
+            est_fee_inr = estimate_roundtrip_fee_inr(max(mark_price, 1.0), close_qty, CONTRACT_SIZE_BTC) / 2.0
+            msg = f"EXIT BUY-BACK {product_symbol} qty={close_qty} | {reason} | fee~Rs.{est_fee_inr:.2f} | id={oid}"
+            log_order(
+                dt,
+                {
+                    "status": "EXIT_PLACED",
+                    "contract": product_symbol,
+                    "size": close_qty,
+                    "fee_inr": round(est_fee_inr, 2),
+                    "signal": {"signal": "EXIT", "sell_leg": product_symbol},
+                    "note": msg,
+                },
+            )
+            send_telegram(f"🚪 {msg}")
+        except Exception as e:
+            msg = f"EXIT Error {product_symbol}: {e}"
+            log_order(
+                dt,
+                {
+                    "status": "EXIT_ERROR",
+                    "contract": product_symbol,
+                    "size": close_qty,
+                    "signal": {"signal": "EXIT", "sell_leg": product_symbol},
+                    "note": msg,
+                },
+            )
+            send_telegram(f"⚠️ {msg}")
+
+
+def execute_sell_order(dt: datetime.datetime, sig: dict) -> str:
+    margin_inr = get_wallet_margin_inr()
+    action_label = "BUY SIGNAL (PE SELL)" if sig["signal"] == "BUY" else "SELL SIGNAL (CE SELL)"
+
+    if DRY_RUN_MODE or not ENABLE_LIVE_TRADING or LIVE_TRADING_CONFIRM != "YES" or not DELTA_API_KEY or not DELTA_API_SECRET:
+        size = compute_affordable_size(sig["entry"], margin_inr, CONTRACT_SIZE_BTC)
+        fee_inr = estimate_roundtrip_fee_inr(sig["entry"], size, CONTRACT_SIZE_BTC)
+        msg = f"SKIP/DRY: margin=Rs.{margin_inr:.2f}, size={size}, fee~Rs.{fee_inr:.2f}"
+        log_order(dt, {"status": "DRY_OR_BLOCKED", "size": size, "fee_inr": round(fee_inr, 2), "signal": sig, "note": msg})
+        send_telegram(f"ℹ️ {action_label} [{sig['timeframe']}] {sig['sell_leg']} @ {sig['entry']}\n{msg}")
         return msg
 
-    if not DELTA_API_KEY or not DELTA_API_SECRET:
-        return "DELTA_API_KEY ಅಥವಾ DELTA_API_SECRET ಸೆಟ್ ಆಗಿಲ್ಲ"
+    contract = pick_option_to_sell(sig["signal"], sig["entry"])
+    if not contract:
+        msg = "ERROR: Contract sikkilla"
+        log_order(dt, {"status": "ERROR_CONTRACT", "signal": sig, "note": msg})
+        send_telegram(f"⚠️ {action_label} [{sig['timeframe']}] {msg}")
+        return msg
 
-    product_id = get_delta_product_id(delta_sym)
-    if not product_id:
-        return f"Delta product_id ಸಿಕ್ಕಿಲ್ಲ ({delta_sym})"
+    contract_size = float(contract.get("contract_value") or CONTRACT_SIZE_BTC)
+    size = compute_affordable_size(sig["entry"], margin_inr, contract_size)
+    if size < 1:
+        msg = f"SKIP: Rs.{margin_inr:.2f} (100x + fee) nalli 1 contract kooda aguvadilla"
+        log_order(dt, {"status": "SKIP_INSUFFICIENT_MARGIN", "size": 0, "fee_inr": 0.0, "signal": sig, "note": msg})
+        send_telegram(f"⚠️ {action_label} [{sig['timeframe']}] {msg}")
+        return msg
 
-    side = "buy" if signal_info["signal"] == "BUY" else "sell"
-    order_body = {
-        "product_id": product_id,
-        "size": ORDER_SIZE,
-        "side": side,
-        "order_type": "market_order",
-    }
+    fee_inr = estimate_roundtrip_fee_inr(sig["entry"], size, contract_size)
+    product_id = int(contract["id"])
+    opt_sym = contract.get("symbol", str(product_id))
+    set_leverage_100x(product_id)
+
+    body = {"product_id": product_id, "size": size, "side": "sell", "order_type": "market_order"}
     try:
-        res = delta_request("POST", "/v2/orders", body=order_body)
-        return f"Delta Order Placed: {res.get('result', {}).get('id', 'OK')}"
-    except Exception as e:
-        return f"Delta Order Error: {e}"
-
-
-def send_telegram_text(message: str) -> None:
-    token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
-    chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip()
-    if not token or not chat_id:
-        print("TELEGRAM_BOT_TOKEN ಅಥವಾ TELEGRAM_CHAT_ID ಸೆಟ್ ಆಗಿಲ್ಲ.")
-        return
-
-    url = f"https://api.telegram.org/bot{token}/sendMessage"
-    payload = {"chat_id": chat_id, "text": message}
-    try:
-        resp = requests.post(url, json=payload, timeout=15)
-        print("Telegram text status:", resp.status_code, resp.text[:200])
-        if resp.status_code != 200:
-            raise RuntimeError(f"Telegram sendMessage failed ({resp.status_code}): {resp.text}")
-    except Exception as e:
-        print("Telegram text error:", e)
-        raise
-
-
-def send_telegram_photo(photo_path: str, caption: str) -> None:
-    token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
-    chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip()
-    if not token or not chat_id or not os.path.exists(photo_path):
-        return
-
-    url = f"https://api.telegram.org/bot{token}/sendPhoto"
-    try:
-        with open(photo_path, "rb") as img:
-            resp = requests.post(
-                url,
-                data={"chat_id": chat_id, "caption": caption[:1000]},
-                files={"photo": img},
-                timeout=25,
-            )
-            print("Telegram photo status:", resp.status_code, resp.text[:200])
-            if resp.status_code != 200:
-                raise RuntimeError(f"Telegram sendPhoto failed ({resp.status_code}): {resp.text}")
-    except Exception as e:
-        print("Telegram photo error:", e)
-        raise
-
-
-def fetch_ohlcv(symbol: str, timeframe: str) -> pd.DataFrame | None:
-    period = YFINANCE_PERIOD_MAP.get(timeframe, "5d")
-    try:
-        df = yf.download(
-            tickers=symbol,
-            period=period,
-            interval=timeframe,
-            progress=False,
-            auto_adjust=False,
+        res = delta_request("POST", "/v2/orders", body=body)
+        oid = res.get("result", {}).get("id", "OK")
+        msg = f"LIVE SELL {opt_sym} size={size} (100x, fee~Rs.{fee_inr:.2f}, id={oid})"
+        log_order(dt, {"status": "LIVE_PLACED", "contract": opt_sym, "size": size, "fee_inr": round(fee_inr, 2), "signal": sig, "response": res, "note": msg})
+        send_telegram(
+            f"✅ LIVE {action_label}\n"
+            f"TF: {sig['timeframe']} | Contract: {opt_sym}\n"
+            f"Spot: {sig['entry']} | Qty: {size} | Est Fee: Rs.{fee_inr:.2f} | ID: {oid}\n"
+            f"Exit: Premium <= {PREMIUM_EXIT_TARGET} OR Loss <= -Rs.{MAX_LOSS_INR}"
         )
-        if df is None or df.empty:
-            return None
-
-        if isinstance(df.columns, pd.MultiIndex):
-            df.columns = df.columns.get_level_values(0)
-
-        required_cols = ["Open", "High", "Low", "Close"]
-        for col in required_cols:
-            if col not in df.columns:
-                return None
-
-        df = df.dropna(subset=required_cols).copy()
-        if df.index.tzinfo is None:
-            df.index = pd.to_datetime(df.index).tz_localize("UTC").tz_convert(IST)
-        else:
-            df.index = pd.to_datetime(df.index).tz_convert(IST)
-
-        return df
+        return msg
     except Exception as e:
-        print(f"Data fetch error ({symbol}, {timeframe}): {e}")
+        msg = f"LIVE Order Error: {e}"
+        log_order(dt, {"status": "LIVE_ERROR", "size": size, "fee_inr": round(fee_inr, 2), "signal": sig, "note": msg})
+        send_telegram(f"❌ {action_label} [{sig['timeframe']}] {msg}")
+        return msg
+
+
+def _pdf_escape(text: str) -> str:
+    ascii_text = text.encode("latin-1", "replace").decode("latin-1")
+    return ascii_text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+
+
+def write_simple_pdf(pdf_path: str, lines: list[str]) -> None:
+    y = 760
+    content_ops = ["BT", "/F1 11 Tf", "40 790 Td", "(BTC 100x Options Daily Journal) Tj", "0 -22 Td", "/F1 9 Tf"]
+    for line in lines[:58]:
+        if y < 50:
+            break
+        content_ops.append(f"({_pdf_escape(line)}) Tj")
+        content_ops.append("0 -13 Td")
+        y -= 13
+    content_ops.append("ET")
+    stream_data = "\n".join(content_ops).encode("latin-1", "replace")
+
+    objects = [
+        b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n",
+        b"2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n",
+        b"3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >> endobj\n",
+        f"4 0 obj << /Length {len(stream_data)} >> stream\n".encode("ascii") + stream_data + b"\nendstream endobj\n",
+        b"5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n",
+    ]
+
+    os.makedirs(os.path.dirname(pdf_path), exist_ok=True)
+    pdf = bytearray(b"%PDF-1.4\n")
+    offsets = [0]
+    for obj in objects:
+        offsets.append(len(pdf))
+        pdf.extend(obj)
+    xref_pos = len(pdf)
+    pdf.extend(f"xref\n0 {len(offsets)}\n".encode("ascii"))
+    pdf.extend(b"0000000000 65535 f \n")
+    for off in offsets[1:]:
+        pdf.extend(f"{off:010d} 00000 n \n".encode("ascii"))
+    pdf.extend(f"trailer << /Size {len(offsets)} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n".encode("ascii"))
+
+    with open(pdf_path, "wb") as f:
+        f.write(pdf)
+
+
+def maybe_send_scheduled_pdf(dt: datetime.datetime, state: dict) -> None:
+    hm = dt.hour * 60 + dt.minute
+    slot = None
+    if 9 * 60 <= hm < 9 * 60 + 25:
+        slot = "0900"
+    elif 19 * 60 <= hm < 19 * 60 + 25:
+        slot = "1900"
+    if not slot:
+        return
+
+    slot_key = f"{dt.strftime('%Y-%m-%d')}_{slot}"
+    sent_slots = set(state.get("pdf_sent_slots", []))
+    if slot_key in sent_slots:
+        return
+
+    today_str = dt.strftime("%Y-%m-%d")
+    orders = load_orders()
+    today_orders = [o for o in orders if str(o.get("timestamp_ist", "")).startswith(today_str)]
+    placed = [o for o in today_orders if o.get("status") == "LIVE_PLACED"]
+    exits = [o for o in today_orders if o.get("status") == "EXIT_PLACED"]
+    not_placed = [o for o in today_orders if o.get("status") not in ("LIVE_PLACED", "EXIT_PLACED")]
+    total_fee_inr = sum(float(o.get("fee_inr") or 0.0) for o in today_orders)
+
+    lines = [
+        f"Generated: {dt.strftime('%Y-%m-%d %H:%M IST')} (Slot: {slot})",
+        f"Entries: {len(placed)} | Exits: {len(exits)} | Skip/Other: {len(not_placed)}",
+        f"Est Brokerage/Fee Today: Rs.{total_fee_inr:.2f} (Rate: {DELTA_FEE_RATE*100:.3f}%)",
+        f"Exit Rules: Premium <= {PREMIUM_EXIT_TARGET} OR Loss <= -Rs.{MAX_LOSS_INR}",
+        "------------------------------------------------------------",
+    ]
+    for o in today_orders[-35:]:
+        sig = o.get("signal", {})
+        lines.append(
+            f"{o.get('timestamp_ist')} | {o.get('status')} | {sig.get('signal')} {sig.get('sell_leg')} | size={o.get('size', '-')} | fee=Rs.{o.get('fee_inr', 0)}"
+        )
+    if not today_orders:
+        lines.append("Today status: No trades executed and no signals triggered yet.")
+
+    pdf_path = os.path.join(JOURNAL_DIR, f"journal_{slot_key}.pdf")
+    write_simple_pdf(pdf_path, lines)
+    caption = (
+        f"BTC 100x Journal PDF ({today_str} | {slot[:2]}:{slot[2:]} IST)\n"
+        f"Entry: {len(placed)} | Exit: {len(exits)} | Est Fee: Rs.{total_fee_inr:.2f}"
+    )
+    send_telegram_document(pdf_path, caption)
+    state.setdefault("pdf_sent_slots", []).append(slot_key)
+
+
+def fetch_btc_df(tf: str) -> pd.DataFrame | None:
+    df = yf.download(tickers=SYMBOL, period=YFINANCE_PERIOD_MAP.get(tf, "5d"), interval=tf, progress=False, auto_adjust=False)
+    if df is None or df.empty:
         return None
-
-
-def compute_indicators(df: pd.DataFrame) -> pd.DataFrame:
-    close = df["Close"].astype(float)
-
-    df["EMA20"] = close.ewm(span=20, adjust=False).mean()
-    df["EMA50"] = close.ewm(span=50, adjust=False).mean()
-
-    delta = close.diff()
-    gain = delta.clip(lower=0.0)
-    loss = -delta.clip(upper=0.0)
-    avg_gain = gain.ewm(alpha=1 / 14, min_periods=14, adjust=False).mean()
-    avg_loss = loss.ewm(alpha=1 / 14, min_periods=14, adjust=False).mean()
-    rs = avg_gain / avg_loss.replace(0, pd.NA)
-    df["RSI"] = (100 - (100 / (1 + rs))).fillna(50.0)
-
-    ema12 = close.ewm(span=12, adjust=False).mean()
-    ema26 = close.ewm(span=26, adjust=False).mean()
-    df["MACD"] = ema12 - ema26
-    df["MACD_SIGNAL"] = df["MACD"].ewm(span=9, adjust=False).mean()
-    df["MACD_HIST"] = df["MACD"] - df["MACD_SIGNAL"]
-
+    if isinstance(df.columns, pd.MultiIndex):
+        df.columns = df.columns.get_level_values(0)
+    df = df.dropna(subset=["Open", "High", "Low", "Close"]).copy()
+    df.index = pd.to_datetime(df.index).tz_localize("UTC").tz_convert(IST) if df.index.tzinfo is None else pd.to_datetime(df.index).tz_convert(IST)
     return df
 
 
-def calculate_fibonacci_levels(window_df: pd.DataFrame) -> dict[float, float]:
-    swing_high = float(window_df["High"].max())
-    swing_low = float(window_df["Low"].min())
-    diff = swing_high - swing_low
-    return {
-        ratio: round(swing_high - (diff * ratio), 6)
-        for ratio in FIB_RATIOS
-    }
-
-
-def evaluate_signal(symbol: str, timeframe: str, df: pd.DataFrame) -> dict | None:
+def evaluate_signal(tf: str, df: pd.DataFrame) -> dict | None:
     if len(df) < CANDLE_COUNT + 2:
         return None
+    close = df["Close"].astype(float)
+    ema20 = close.ewm(span=20, adjust=False).mean()
+    ema50 = close.ewm(span=50, adjust=False).mean()
+    delta = close.diff()
+    gain = delta.clip(lower=0.0).ewm(alpha=1 / 14, min_periods=14, adjust=False).mean()
+    loss = (-delta.clip(upper=0.0)).ewm(alpha=1 / 14, min_periods=14, adjust=False).mean()
+    rsi = (100 - (100 / (1 + (gain / loss.replace(0, pd.NA))))).fillna(50.0)
 
-    window = df.tail(CANDLE_COUNT)
-    fib_levels = calculate_fibonacci_levels(window)
-    fib_618 = fib_levels.get(0.618, 0.0)
+    ema12 = close.ewm(span=12, adjust=False).mean()
+    ema26 = close.ewm(span=26, adjust=False).mean()
+    macd = ema12 - ema26
+    macd_sig = macd.ewm(span=9, adjust=False).mean()
 
-    curr = df.iloc[-1]
-    prev = df.iloc[-2]
-
-    price = float(curr["Close"])
-    ema20 = float(curr["EMA20"])
-    ema50 = float(curr["EMA50"])
-    rsi = float(curr["RSI"])
-    macd = float(curr["MACD"])
-    macd_sig = float(curr["MACD_SIGNAL"])
-    prev_macd = float(prev["MACD"])
-    prev_macd_sig = float(prev["MACD_SIGNAL"])
-
-    # BUY Condition: Trend + Momentum + RSI filter
-    buy_cond = (
-        price > ema20
-        and ema20 > ema50
-        and rsi >= 52.0
-        and (macd > macd_sig or (prev_macd <= prev_macd_sig and macd > macd_sig))
-    )
-
-    # SELL Condition: Trend + Momentum + RSI filter
-    sell_cond = (
-        price < ema20
-        and ema20 < ema50
-        and rsi <= 48.0
-        and (macd < macd_sig or (prev_macd >= prev_macd_sig and macd < macd_sig))
-    )
-
+    price = float(close.iloc[-1])
+    buy_cond = price > float(ema20.iloc[-1]) > float(ema50.iloc[-1]) and float(rsi.iloc[-1]) >= 52.0 and float(macd.iloc[-1]) > float(macd_sig.iloc[-1])
+    sell_cond = price < float(ema20.iloc[-1]) < float(ema50.iloc[-1]) and float(rsi.iloc[-1]) <= 48.0 and float(macd.iloc[-1]) < float(macd_sig.iloc[-1])
     if not buy_cond and not sell_cond:
         return None
 
-    signal_type = "BUY" if buy_cond else "SELL"
-    if signal_type == "BUY":
-        sl = round(price * (1.0 - SL_PCT), 6)
-        tp1 = round(price * (1.0 + TP1_PCT), 6)
-        tp2 = round(price * (1.0 + TP2_PCT), 6)
-    else:
-        sl = round(price * (1.0 + SL_PCT), 6)
-        tp1 = round(price * (1.0 - TP1_PCT), 6)
-        tp2 = round(price * (1.0 - TP2_PCT), 6)
-
-    candle_ts = str(df.index[-1])
-    signal_id = f"{symbol}|{timeframe}|{signal_type}|{candle_ts}"
+    sig_type = "BUY" if buy_cond else "SELL"
+    strike_target = round(price - STRIKE_DISTANCE, 1) if sig_type == "BUY" else round(price + STRIKE_DISTANCE, 1)
+    sell_leg = f"PE_{strike_target}" if sig_type == "BUY" else f"CE_{strike_target}"
+    ts = str(df.index[-1])
 
     return {
-        "signal_id": signal_id,
-        "symbol": symbol,
-        "timeframe": timeframe,
-        "signal": signal_type,
-        "entry": round(price, 6),
-        "sl": sl,
-        "tp1": tp1,
-        "tp2": tp2,
-        "rsi": round(rsi, 2),
-        "ema20": round(ema20, 6),
-        "ema50": round(ema50, 6),
-        "fib_618": fib_618,
-        "candle_ts": candle_ts,
+        "signal_id": f"{SYMBOL}|{tf}|{sig_type}|{ts}",
+        "timeframe": tf,
+        "signal": sig_type,
+        "sell_leg": sell_leg,
+        "entry": round(price, 2),
+        "strike_target": strike_target,
     }
-
-
-def generate_chart(symbol: str, timeframe: str, df: pd.DataFrame, sig: dict) -> str | None:
-    try:
-        os.makedirs(CHART_DIR, exist_ok=True)
-        plot_df = df.tail(45).copy()
-        plot_df.index = pd.DatetimeIndex(plot_df.index).tz_localize(None)
-
-        addplots = [
-            mpf.make_addplot(plot_df["EMA20"], color="blue", width=1.1),
-            mpf.make_addplot(plot_df["EMA50"], color="orange", width=1.1),
-        ]
-        safe_sym = symbol.replace("-", "_")
-        filename = f"{safe_sym}_{timeframe}_{sig['signal']}.png"
-        out_path = os.path.join(CHART_DIR, filename)
-
-        mpf.plot(
-            plot_df,
-            type="candle",
-            style="charles",
-            addplot=addplots,
-            title=f"{symbol} ({timeframe}) - {sig['signal']}",
-            volume="Volume" in plot_df.columns,
-            savefig=dict(fname=out_path, dpi=120, bbox_inches="tight"),
-        )
-        return out_path
-    except Exception as e:
-        print(f"Chart generation error ({symbol}, {timeframe}): {e}")
-        return None
-
-
-def format_alert_message(dt: datetime.datetime, matched_signals: list[dict]) -> str:
-    header = (
-        f"🚨 Condition Beat Alert ({dt.strftime('%Y-%m-%d %H:%M IST')})\n"
-        f"ಒಟ್ಟು ಸಿಗ್ನಲ್‌ಗಳು: {len(matched_signals)}\n"
-        f"ಮೋಡ್: {'DRY RUN' if DRY_RUN_MODE else 'LIVE'}\n"
-    )
-    lines = [header]
-    for item in matched_signals:
-        lines.append(
-            f"• {item['symbol']} [{item['timeframe']}] -> {item['signal']}\n"
-            f"  Entry: {item['entry']} | SL: {item['sl']}\n"
-            f"  TP1: {item['tp1']} | TP2: {item['tp2']}\n"
-            f"  RSI: {item['rsi']} | Fib 0.618: {item['fib_618']}\n"
-            f"  Order: {item.get('order_status', 'N/A')}"
-        )
-    return "\n".join(lines)
 
 
 def main() -> None:
     dt = now_ist()
+    now_epoch = time.time()
     state = load_state()
     sent_set = set(state.get("sent_signals", []))
-    matched_signals: list[dict] = []
+    last_tf_ts = state.setdefault("last_tf_ts", {})
 
-    for symbol in SYMBOLS:
-        for tf in TIMEFRAMES:
-            df = fetch_ohlcv(symbol, tf)
-            if df is None or df.empty:
-                continue
+    check_and_execute_exits(dt)
 
-            df = compute_indicators(df)
-            sig = evaluate_signal(symbol, tf, df)
-            if not sig:
-                continue
-
-            if sig["signal_id"] in sent_set:
-                continue
-
-            order_status = execute_delta_order(dt, sig)
-            sig["order_status"] = order_status
-            matched_signals.append(sig)
-            sent_set.add(sig["signal_id"])
-            state.setdefault("sent_signals", []).append(sig["signal_id"])
-
-            if tf in ("5m", "15m", "1h"):
-                chart_path = generate_chart(symbol, tf, df, sig)
-                if chart_path:
-                    caption = (
-                        f"{sig['symbol']} [{sig['timeframe']}] - {sig['signal']}\n"
-                        f"Entry: {sig['entry']} | SL: {sig['sl']}\n"
-                        f"TP1: {sig['tp1']} | TP2: {sig['tp2']}"
-                    )
-                    send_telegram_photo(chart_path, caption)
-
-    if matched_signals:
-        msg = format_alert_message(dt, matched_signals)
-        send_telegram_text(msg)
-        print(f"Sent {len(matched_signals)} signal(s) to Telegram.")
-    else:
-        print(f"[{dt.strftime('%Y-%m-%d %H:%M:%S IST')}] No new condition beats found.")
-
-    save_state(state)
-
-
-if __name__ == "__main__":
-    main()
+    for tf in TIMEFRAMES:
+        df = fetch_btc_df(tf)
+        if df is None or df.empty:
+            continue
+        sig = evaluate_signal(tf, df)
+        if not sig or sig["signal_id"] in sent_set:
+            continue
+        if (now_epoch - float(last_tf_ts.get(tf
