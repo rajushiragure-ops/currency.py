@@ -58,5 +58,20 @@
       "strike_target": 48904.5
     },
     "note": "LIVE Order Error: 401 Client Error: Unauthorized for url: https://api.india.delta.exchange/v2/orders"
+  },
+  {
+    "timestamp_ist": "2027-01-01 04:44:32 IST",
+    "status": "LIVE_ERROR",
+    "size": 10,
+    "fee_inr": 41.86,
+    "signal": {
+      "signal_id": "BTC-USD|1m|SELL|2027-01-01 04:44:00+05:30",
+      "timeframe": "1m",
+      "signal": "SELL",
+      "sell_leg": "CE_49846.3",
+      "entry": 49246.32,
+      "strike_target": 49846.3
+    },
+    "note": "LIVE Order Error: 401 Client Error: Unauthorized for url: https://api.india.delta.exchange/v2/orders"
   }
 ]
