@@ -23,7 +23,7 @@ DELTA_BASE_URL = os.getenv("DELTA_BASE_URL", "https://api.india.delta.exchange")
 DELTA_API_KEY = os.getenv("DELTA_API_KEY", "").strip()
 DELTA_API_SECRET = os.getenv("DELTA_API_SECRET", "").strip()
 
-DRY_RUN_MODE = os.getenv("DRY_RUN_MODE", "false").strip().lower() == "true"
+DRY_RUN_MODE = os.getenv("DRY_RUN_MODE", "true").strip().lower() == "true"
 ENABLE_LIVE_TRADING = os.getenv("ENABLE_LIVE_TRADING", "true").strip().lower() == "true"
 LIVE_TRADING_CONFIRM = os.getenv("LIVE_TRADING_CONFIRM", "").strip().upper()
 
@@ -37,6 +37,8 @@ CANDLE_COUNT = 18
 
 DELTA_FEE_RATE = float(os.getenv("DELTA_FEE_RATE", "0.0005"))
 PREMIUM_EXIT_TARGET = float(os.getenv("PREMIUM_EXIT_TARGET", "50.0"))
+FAST_1M_TARGET_RATIO = float(os.getenv("FAST_1M_TARGET_RATIO", "0.50"))   # 200 -> 100
+MED_10M_TARGET_RATIO = float(os.getenv("MED_10M_TARGET_RATIO", "0.25"))   # 200 -> 50 (if entry*ratio < target, uses target/ratio)
 MAX_LOSS_INR = float(os.getenv("MAX_LOSS_INR", "400.0"))
 
 
@@ -51,8 +53,9 @@ def load_state() -> dict:
             data.setdefault("sent_signals", [])
             data.setdefault("last_tf_ts", {})
             data.setdefault("pdf_sent_slots", [])
+            data.setdefault("open_positions", {})
             return data
-    return {"sent_signals": [], "last_tf_ts": {}, "pdf_sent_slots": []}
+    return {"sent_signals": [], "last_tf_ts": {}, "pdf_sent_slots": [], "open_positions": {}}
 
 
 def save_state(state: dict) -> None:
@@ -76,7 +79,11 @@ def load_orders() -> list[dict]:
 def log_order(dt: datetime.datetime, record: dict) -> None:
     os.makedirs(JOURNAL_DIR, exist_ok=True)
     existing = load_orders()
-    existing.append({"timestamp_ist": dt.strftime("%Y-%m-%d %H:%M:%S IST"), **record})
+    existing.append({
+        "timestamp_ist": dt.strftime("%Y-%m-%d %H:%M:%S IST"),
+        "epoch": int(dt.timestamp()),
+        **record,
+    })
     with open(ORDER_LOG, "w", encoding="utf-8") as f:
         json.dump(existing, f, indent=2)
 
@@ -211,7 +218,26 @@ def pick_option_to_sell(signal_type: str, spot_price: float) -> dict | None:
     return candidates[0][2]
 
 
-def check_and_execute_exits(dt: datetime.datetime) -> None:
+def compute_time_based_profit_target(entry_premium: float, age_seconds: float) -> tuple[float, str]:
+    """
+    Option short (sell) profit booking targets based on holding age:
+    - <= 60s (1 min): drop to 50% of entry (e.g., 200 -> 100)
+    - <= 600s (5-10 min): drop to PREMIUM_EXIT_TARGET (e.g., 200 -> 50)
+    - > 600s: PREMIUM_EXIT_TARGET
+    """
+    if entry_premium <= 0:
+        return PREMIUM_EXIT_TARGET, "DEFAULT_TARGET"
+
+    if age_seconds <= 60:
+        target = round(entry_premium * FAST_1M_TARGET_RATIO, 4)
+        return target, f"1M_FAST_BOOK (<=60s, target={target})"
+    if age_seconds <= 600:
+        target = min(PREMIUM_EXIT_TARGET, round(entry_premium * MED_10M_TARGET_RATIO, 4))
+        return target, f"5_10M_BOOK (<=600s, target={target})"
+    return PREMIUM_EXIT_TARGET, f"STANDARD_TARGET (>600s, target={PREMIUM_EXIT_TARGET})"
+
+
+def check_and_execute_exits(dt: datetime.datetime, state: dict) -> None:
     if DRY_RUN_MODE or not ENABLE_LIVE_TRADING or LIVE_TRADING_CONFIRM != "YES" or not DELTA_API_KEY or not DELTA_API_SECRET:
         return
 
@@ -221,6 +247,9 @@ def check_and_execute_exits(dt: datetime.datetime) -> None:
         print(f"Position check error: {e}")
         return
 
+    open_positions = state.setdefault("open_positions", {})
+    now_epoch = dt.timestamp()
+
     for pos in pos_data.get("result", []):
         size = float(pos.get("size") or 0.0)
         if size >= 0:
@@ -229,16 +258,26 @@ def check_and_execute_exits(dt: datetime.datetime) -> None:
         product_id = int(pos.get("product_id"))
         product_symbol = pos.get("product_symbol") or str(product_id)
         close_qty = abs(int(size))
+        key = str(product_id)
+
+        entry_price = float(pos.get("entry_price") or open_positions.get(key, {}).get("entry_price") or 0.0)
+        opened_epoch = float(open_positions.get(key, {}).get("opened_epoch") or now_epoch)
+        age_seconds = max(0.0, now_epoch - opened_epoch)
 
         mark_price = float(pos.get("mark_price") or 0.0)
         unrealized_pnl_usd = float(pos.get("unrealized_pnl") or 0.0)
         unrealized_pnl_inr = unrealized_pnl_usd * USD_INR_RATE
 
+        profit_target, target_label = compute_time_based_profit_target(entry_price, age_seconds)
+
         reason = None
-        if mark_price > 0 and mark_price <= PREMIUM_EXIT_TARGET:
-            reason = f"PREMIUM_TARGET (mark={mark_price} <= {PREMIUM_EXIT_TARGET})"
+        outcome = "PROFIT"
+        if mark_price > 0 and mark_price <= profit_target:
+            reason = f"{target_label} (mark={mark_price} <= {profit_target})"
+            outcome = "PROFIT"
         elif unrealized_pnl_inr <= -abs(MAX_LOSS_INR):
             reason = f"MAX_LOSS_INR (pnl=Rs.{unrealized_pnl_inr:.2f} <= -{abs(MAX_LOSS_INR):.2f})"
+            outcome = "LOSS"
 
         if not reason:
             continue
@@ -256,26 +295,47 @@ def check_and_execute_exits(dt: datetime.datetime) -> None:
                 },
             )
             oid = res.get("result", {}).get("id", "OK")
-            est_fee_inr = estimate_roundtrip_fee_inr(max(mark_price, 1.0), close_qty, CONTRACT_SIZE_BTC) / 2.0
-            msg = f"EXIT BUY-BACK {product_symbol} qty={close_qty} | {reason} | fee~Rs.{est_fee_inr:.2f} | id={oid}"
+
+            contract_size = float(open_positions.get(key, {}).get("contract_size") or CONTRACT_SIZE_BTC)
+            gross_pnl_usd = (entry_price - mark_price) * contract_size * close_qty if entry_price > 0 and mark_price > 0 else unrealized_pnl_usd
+            gross_pnl_inr = gross_pnl_usd * USD_INR_RATE
+            entry_fee_inr = float(open_positions.get(key, {}).get("entry_fee_inr") or (estimate_roundtrip_fee_inr(max(entry_price, 1.0), close_qty, contract_size) / 2.0))
+            exit_fee_inr = estimate_roundtrip_fee_inr(max(mark_price, 1.0), close_qty, contract_size) / 2.0
+            total_fee_inr = entry_fee_inr + exit_fee_inr
+            net_pnl_inr = gross_pnl_inr - total_fee_inr
+            pnl_status = "PROFIT" if net_pnl_inr >= 0 else "LOSS"
+
+            msg = (
+                f"EXIT BUY-BACK {product_symbol} qty={close_qty} | {reason} | "
+                f"Gross=Rs.{gross_pnl_inr:.2f}, Fee=Rs.{total_fee_inr:.2f}, Net {pnl_status}=Rs.{net_pnl_inr:.2f} | id={oid}"
+            )
             log_order(
                 dt,
                 {
                     "status": "EXIT_PLACED",
+                    "outcome": pnl_status,
                     "contract": product_symbol,
                     "size": close_qty,
-                    "fee_inr": round(est_fee_inr, 2),
+                    "entry_price": entry_price,
+                    "exit_price": mark_price,
+                    "hold_seconds": int(age_seconds),
+                    "gross_pnl_inr": round(gross_pnl_inr, 2),
+                    "fee_inr": round(total_fee_inr, 2),
+                    "net_pnl_inr": round(net_pnl_inr, 2),
                     "signal": {"signal": "EXIT", "sell_leg": product_symbol},
                     "note": msg,
                 },
             )
-            send_telegram(f"🚪 {msg}")
+            open_positions.pop(key, None)
+            emoji = "💚" if pnl_status == "PROFIT" else "💔"
+            send_telegram(f"{emoji} {msg}")
         except Exception as e:
             msg = f"EXIT Error {product_symbol}: {e}"
             log_order(
                 dt,
                 {
                     "status": "EXIT_ERROR",
+                    "outcome": outcome,
                     "contract": product_symbol,
                     "size": close_qty,
                     "signal": {"signal": "EXIT", "sell_leg": product_symbol},
@@ -285,7 +345,7 @@ def check_and_execute_exits(dt: datetime.datetime) -> None:
             send_telegram(f"⚠️ {msg}")
 
 
-def execute_sell_order(dt: datetime.datetime, sig: dict) -> str:
+def execute_sell_order(dt: datetime.datetime, sig: dict, state: dict) -> str:
     margin_inr = get_wallet_margin_inr()
     action_label = "BUY SIGNAL (PE SELL)" if sig["signal"] == "BUY" else "SELL SIGNAL (CE SELL)"
 
@@ -320,14 +380,38 @@ def execute_sell_order(dt: datetime.datetime, sig: dict) -> str:
     body = {"product_id": product_id, "size": size, "side": "sell", "order_type": "market_order"}
     try:
         res = delta_request("POST", "/v2/orders", body=body)
-        oid = res.get("result", {}).get("id", "OK")
-        msg = f"LIVE SELL {opt_sym} size={size} (100x, fee~Rs.{fee_inr:.2f}, id={oid})"
-        log_order(dt, {"status": "LIVE_PLACED", "contract": opt_sym, "size": size, "fee_inr": round(fee_inr, 2), "signal": sig, "response": res, "note": msg})
+        res_obj = res.get("result", {})
+        oid = res_obj.get("id", "OK")
+        fill_price = float(res_obj.get("average_fill_price") or res_obj.get("price") or sig["entry"])
+
+        state.setdefault("open_positions", {})[str(product_id)] = {
+            "symbol": opt_sym,
+            "entry_price": fill_price,
+            "size": size,
+            "contract_size": contract_size,
+            "opened_epoch": dt.timestamp(),
+            "entry_fee_inr": round(fee_inr / 2.0, 2),
+        }
+
+        msg = f"LIVE SELL {opt_sym} size={size} @ {fill_price} (100x, fee~Rs.{fee_inr:.2f}, id={oid})"
+        log_order(
+            dt,
+            {
+                "status": "LIVE_PLACED",
+                "contract": opt_sym,
+                "size": size,
+                "entry_price": fill_price,
+                "fee_inr": round(fee_inr / 2.0, 2),
+                "signal": sig,
+                "response": res,
+                "note": msg,
+            },
+        )
         send_telegram(
             f"✅ LIVE {action_label}\n"
             f"TF: {sig['timeframe']} | Contract: {opt_sym}\n"
-            f"Spot: {sig['entry']} | Qty: {size} | Est Fee: Rs.{fee_inr:.2f} | ID: {oid}\n"
-            f"Exit: Premium <= {PREMIUM_EXIT_TARGET} OR Loss <= -Rs.{MAX_LOSS_INR}"
+            f"Entry: {fill_price} | Qty: {size} | Est Fee: Rs.{fee_inr:.2f} | ID: {oid}\n"
+            f"Targets: <=60s {round(fill_price*FAST_1M_TARGET_RATIO,2)} | <=600s {min(PREMIUM_EXIT_TARGET, round(fill_price*MED_10M_TARGET_RATIO,2))} | Loss <= -Rs.{MAX_LOSS_INR}"
         )
         return msg
     except Exception as e:
@@ -342,9 +426,9 @@ def _pdf_escape(text: str) -> str:
     return ascii_text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
 
 
-def write_simple_pdf(pdf_path: str, lines: list[str]) -> None:
+def write_simple_pdf(pdf_path: str, title: str, lines: list[str]) -> None:
     y = 760
-    content_ops = ["BT", "/F1 11 Tf", "40 790 Td", "(BTC 100x Options Daily Journal) Tj", "0 -22 Td", "/F1 9 Tf"]
+    content_ops = ["BT", "/F1 11 Tf", "40 790 Td", f"({_pdf_escape(title)}) Tj", "0 -22 Td", "/F1 9 Tf"]
     for line in lines[:58]:
         if y < 50:
             break
@@ -379,6 +463,19 @@ def write_simple_pdf(pdf_path: str, lines: list[str]) -> None:
         f.write(pdf)
 
 
+def _window_bounds_ist(dt: datetime.datetime, slot: str) -> tuple[datetime.datetime, datetime.datetime, str]:
+    """
+    - 1900 (Evening): Today 09:00 IST -> Today 19:00 IST  (Day P&L)
+    - 0900 (Morning): Yesterday 19:00 IST -> Today 09:00 IST (Night P&L)
+    """
+    today_0900 = dt.replace(hour=9, minute=0, second=0, microsecond=0)
+    today_1900 = dt.replace(hour=19, minute=0, second=0, microsecond=0)
+    if slot == "1900":
+        return today_0900, today_1900, "DAY P&L (09:00 - 19:00 IST)"
+    prev_1900 = today_1900 - datetime.timedelta(days=1)
+    return prev_1900, today_0900, "NIGHT P&L (19:00 prev - 09:00 IST)"
+
+
 def maybe_send_scheduled_pdf(dt: datetime.datetime, state: dict) -> None:
     hm = dt.hour * 60 + dt.minute
     slot = None
@@ -390,120 +487,4 @@ def maybe_send_scheduled_pdf(dt: datetime.datetime, state: dict) -> None:
         return
 
     slot_key = f"{dt.strftime('%Y-%m-%d')}_{slot}"
-    sent_slots = set(state.get("pdf_sent_slots", []))
-    if slot_key in sent_slots:
-        return
-
-    today_str = dt.strftime("%Y-%m-%d")
-    orders = load_orders()
-    today_orders = [o for o in orders if str(o.get("timestamp_ist", "")).startswith(today_str)]
-    placed = [o for o in today_orders if o.get("status") == "LIVE_PLACED"]
-    exits = [o for o in today_orders if o.get("status") == "EXIT_PLACED"]
-    not_placed = [o for o in today_orders if o.get("status") not in ("LIVE_PLACED", "EXIT_PLACED")]
-    total_fee_inr = sum(float(o.get("fee_inr") or 0.0) for o in today_orders)
-
-    lines = [
-        f"Generated: {dt.strftime('%Y-%m-%d %H:%M IST')} (Slot: {slot})",
-        f"Entries: {len(placed)} | Exits: {len(exits)} | Skip/Other: {len(not_placed)}",
-        f"Est Brokerage/Fee Today: Rs.{total_fee_inr:.2f} (Rate: {DELTA_FEE_RATE*100:.3f}%)",
-        f"Exit Rules: Premium <= {PREMIUM_EXIT_TARGET} OR Loss <= -Rs.{MAX_LOSS_INR}",
-        "------------------------------------------------------------",
-    ]
-    for o in today_orders[-35:]:
-        sig = o.get("signal", {})
-        lines.append(
-            f"{o.get('timestamp_ist')} | {o.get('status')} | {sig.get('signal')} {sig.get('sell_leg')} | size={o.get('size', '-')} | fee=Rs.{o.get('fee_inr', 0)}"
-        )
-    if not today_orders:
-        lines.append("Today status: No trades executed and no signals triggered yet.")
-
-    pdf_path = os.path.join(JOURNAL_DIR, f"journal_{slot_key}.pdf")
-    write_simple_pdf(pdf_path, lines)
-    caption = (
-        f"BTC 100x Journal PDF ({today_str} | {slot[:2]}:{slot[2:]} IST)\n"
-        f"Entry: {len(placed)} | Exit: {len(exits)} | Est Fee: Rs.{total_fee_inr:.2f}"
-    )
-    send_telegram_document(pdf_path, caption)
-    state.setdefault("pdf_sent_slots", []).append(slot_key)
-
-
-def fetch_btc_df(tf: str) -> pd.DataFrame | None:
-    df = yf.download(tickers=SYMBOL, period=YFINANCE_PERIOD_MAP.get(tf, "5d"), interval=tf, progress=False, auto_adjust=False)
-    if df is None or df.empty:
-        return None
-    if isinstance(df.columns, pd.MultiIndex):
-        df.columns = df.columns.get_level_values(0)
-    df = df.dropna(subset=["Open", "High", "Low", "Close"]).copy()
-    df.index = pd.to_datetime(df.index).tz_localize("UTC").tz_convert(IST) if df.index.tzinfo is None else pd.to_datetime(df.index).tz_convert(IST)
-    return df
-
-
-def evaluate_signal(tf: str, df: pd.DataFrame) -> dict | None:
-    if len(df) < CANDLE_COUNT + 2:
-        return None
-    close = df["Close"].astype(float)
-    ema20 = close.ewm(span=20, adjust=False).mean()
-    ema50 = close.ewm(span=50, adjust=False).mean()
-    delta = close.diff()
-    gain = delta.clip(lower=0.0).ewm(alpha=1 / 14, min_periods=14, adjust=False).mean()
-    loss = (-delta.clip(upper=0.0)).ewm(alpha=1 / 14, min_periods=14, adjust=False).mean()
-    rsi = (100 - (100 / (1 + (gain / loss.replace(0, pd.NA))))).fillna(50.0)
-
-    ema12 = close.ewm(span=12, adjust=False).mean()
-    ema26 = close.ewm(span=26, adjust=False).mean()
-    macd = ema12 - ema26
-    macd_sig = macd.ewm(span=9, adjust=False).mean()
-
-    price = float(close.iloc[-1])
-    buy_cond = price > float(ema20.iloc[-1]) > float(ema50.iloc[-1]) and float(rsi.iloc[-1]) >= 52.0 and float(macd.iloc[-1]) > float(macd_sig.iloc[-1])
-    sell_cond = price < float(ema20.iloc[-1]) < float(ema50.iloc[-1]) and float(rsi.iloc[-1]) <= 48.0 and float(macd.iloc[-1]) < float(macd_sig.iloc[-1])
-    if not buy_cond and not sell_cond:
-        return None
-
-    sig_type = "BUY" if buy_cond else "SELL"
-    strike_target = round(price - STRIKE_DISTANCE, 1) if sig_type == "BUY" else round(price + STRIKE_DISTANCE, 1)
-    sell_leg = f"PE_{strike_target}" if sig_type == "BUY" else f"CE_{strike_target}"
-    ts = str(df.index[-1])
-
-    return {
-        "signal_id": f"{SYMBOL}|{tf}|{sig_type}|{ts}",
-        "timeframe": tf,
-        "signal": sig_type,
-        "sell_leg": sell_leg,
-        "entry": round(price, 2),
-        "strike_target": strike_target,
-    }
-
-
-def main() -> None:
-    dt = now_ist()
-    now_epoch = time.time()
-    state = load_state()
-    sent_set = set(state.get("sent_signals", []))
-    last_tf_ts = state.setdefault("last_tf_ts", {})
-
-    check_and_execute_exits(dt)
-
-    cooldown_sec = COOLDOWN_MINUTES * 60
-    for tf in TIMEFRAMES:
-        df = fetch_btc_df(tf)
-        if df is None or df.empty:
-            continue
-        sig = evaluate_signal(tf, df)
-        if not sig or sig["signal_id"] in sent_set:
-            continue
-        if (now_epoch - float(last_tf_ts.get(tf, 0.0))) < cooldown_sec:
-            continue
-
-        status_msg = execute_sell_order(dt, sig)
-        print(f"[{tf}] {status_msg}")
-        state.setdefault("sent_signals", []).append(sig["signal_id"])
-        sent_set.add(sig["signal_id"])
-        last_tf_ts[tf] = now_epoch
-
-    maybe_send_scheduled_pdf(dt, state)
-    save_state(state)
-
-
-if __name__ == "__main__":
-    main()
+    sent_slots = set(state.get("pdf_sent
