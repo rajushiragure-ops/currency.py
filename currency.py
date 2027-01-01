@@ -37,8 +37,8 @@ CANDLE_COUNT = 18
 
 DELTA_FEE_RATE = float(os.getenv("DELTA_FEE_RATE", "0.0005"))
 PREMIUM_EXIT_TARGET = float(os.getenv("PREMIUM_EXIT_TARGET", "50.0"))
-FAST_1M_TARGET_RATIO = float(os.getenv("FAST_1M_TARGET_RATIO", "0.50"))   # 200 -> 100
-MED_10M_TARGET_RATIO = float(os.getenv("MED_10M_TARGET_RATIO", "0.25"))   # 200 -> 50 (if entry*ratio < target, uses target/ratio)
+FAST_1M_TARGET_RATIO = float(os.getenv("FAST_1M_TARGET_RATIO", "0.50"))
+MED_10M_TARGET_RATIO = float(os.getenv("MED_10M_TARGET_RATIO", "0.25"))
 MAX_LOSS_INR = float(os.getenv("MAX_LOSS_INR", "400.0"))
 
 
@@ -219,12 +219,6 @@ def pick_option_to_sell(signal_type: str, spot_price: float) -> dict | None:
 
 
 def compute_time_based_profit_target(entry_premium: float, age_seconds: float) -> tuple[float, str]:
-    """
-    Option short (sell) profit booking targets based on holding age:
-    - <= 60s (1 min): drop to 50% of entry (e.g., 200 -> 100)
-    - <= 600s (5-10 min): drop to PREMIUM_EXIT_TARGET (e.g., 200 -> 50)
-    - > 600s: PREMIUM_EXIT_TARGET
-    """
     if entry_premium <= 0:
         return PREMIUM_EXIT_TARGET, "DEFAULT_TARGET"
 
@@ -464,10 +458,6 @@ def write_simple_pdf(pdf_path: str, title: str, lines: list[str]) -> None:
 
 
 def _window_bounds_ist(dt: datetime.datetime, slot: str) -> tuple[datetime.datetime, datetime.datetime, str]:
-    """
-    - 1900 (Evening): Today 09:00 IST -> Today 19:00 IST  (Day P&L)
-    - 0900 (Morning): Yesterday 19:00 IST -> Today 09:00 IST (Night P&L)
-    """
     today_0900 = dt.replace(hour=9, minute=0, second=0, microsecond=0)
     today_1900 = dt.replace(hour=19, minute=0, second=0, microsecond=0)
     if slot == "1900":
@@ -487,4 +477,16 @@ def maybe_send_scheduled_pdf(dt: datetime.datetime, state: dict) -> None:
         return
 
     slot_key = f"{dt.strftime('%Y-%m-%d')}_{slot}"
-    sent_slots = set(state.get("pdf_sent
+    sent_slots = set(state.get("pdf_sent_slots", []))
+    if slot_key in sent_slots:
+        return
+
+    start_dt, end_dt, session_label = _window_bounds_ist(dt, slot)
+    start_epoch = int(start_dt.timestamp())
+    end_epoch = int(end_dt.timestamp())
+
+    orders = load_orders()
+    win_orders = [o for o in orders if o.get("epoch") is not None and start_epoch <= int(o.get("epoch")) <= end_epoch]
+
+    entries = [o for o in win_orders if o.get("status") == "LIVE_PLACED"]
+    exits = [o for o in win_orders if o.get("statu
